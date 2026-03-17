@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nothing Glyph Aquarium</title>
+    <style>
+        :root {
+            --nothing-red: #ff0000;
+            --nothing-black: #000000;
+            --nothing-gray: #1a1a1a;
+            --nothing-white: #ffffff;
+            --led-on: #ffffff;
+            --led-off: #111111;
+        }
+
+        body {
+            background-color: var(--nothing-black);
+            color: var(--nothing-white);
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1000px;
+            padding: 2rem;
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            gap: 2rem;
+        }
+
+        header {
+            grid-column: 1 / -1;
+            text-align: left;
+        }
+
+        h1 { font-size: 2.5rem; text-transform: uppercase; margin: 0; }
+        .subtitle { color: #888; margin-bottom: 2rem; }
+
+        .matrix-container {
+            background: var(--nothing-gray);
+            padding: 2rem;
+            border-radius: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .matrix {
+            display: grid;
+            grid-template-columns: repeat(25, 1fr);
+            gap: 4px;
+            background: #000;
+            padding: 20px;
+            border-radius: 50%;
+            border: 8px solid #222;
+        }
+
+        .led {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--led-off);
+            transition: background 0.05s;
+        }
+
+        .led.active {
+            background: var(--led-on);
+            box-shadow: 0 0 8px var(--led-on);
+        }
+
+        .led.disabled { opacity: 0.1; }
+
+        .controls { display: flex; flex-direction: column; gap: 1rem; }
+        .card { background: var(--nothing-gray); padding: 1.5rem; border-radius: 1.5rem; }
+        
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        button {
+            background: #333; color: white; border: none; padding: 0.8rem;
+            border-radius: 0.8rem; cursor: pointer; font-weight: 600; width: 100%;
+            transition: 0.2s;
+        }
+        button:hover { background: #444; }
+        button.active { background: var(--nothing-red); }
+
+        .code-output {
+            width: 100%; height: 100px; background: #000; color: #0f0;
+            font-family: monospace; font-size: 0.7rem; padding: 0.5rem;
+            border-radius: 0.5rem; border: 1px solid #333;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Glyph Aquarium</h1>
+        <p class="subtitle">AOD concept for Nothing Phone (3)</p>
+    </header>
+
+    <div class="matrix-container">
+        <div id="matrix" class="matrix"></div>
+        <div id="status" style="margin-top: 1rem; color: #666;">Current: Aquarium Rotation</div>
+    </div>
+
+    <div class="controls">
+        <div class="card">
+            <h3 style="margin:0 0 1rem 0; font-size: 0.8rem; text-transform: uppercase;">Aquarium Control</h3>
+            <button id="btn-auto" onclick="setMode('auto')" class="active" style="margin-bottom: 0.5rem;">Random Rotation</button>
+            <div class="btn-grid">
+                <button id="btn-fish" onclick="setMode('fish')">Single Fish</button>
+                <button id="btn-school" onclick="setMode('school')">School</button>
+                <button id="btn-shark" onclick="setMode('shark')">Massive Shark</button>
+                <button id="btn-ray" onclick="setMode('ray')">Manta Ray</button>
+                <button id="btn-squid" onclick="setMode('squid')">Squid Jet</button>
+                <button id="btn-crab" onclick="setMode('crab')">Border Crab</button>
+                <button id="btn-idle" onclick="setMode('idle')" style="grid-column: span 2;">Idle Bubbles</button>
+            </div>
+            <button id="btn-hook" onclick="setMode('hook')" style="width: 100%;">Rare Hook Event</button>
+            <button onclick="stopAnimation()" style="margin-top:0.5rem; opacity:0.6; width: 100%;">Stop All</button>
+        </div>
+
+        <div class="card">
+            <h3 style="margin:0 0 1rem 0; font-size: 0.8rem; text-transform: uppercase;">Android Frame Data</h3>
+            <textarea id="code" class="code-output" readonly></textarea>
+        </div>
+    </div>
+</div>
+
+<script>
+    const SIZE = 25;
+    const matrixEl = document.getElementById('matrix');
+    const leds = [];
+    
+    // Game logic vars
+    let currentAnim = null;
+    let frameReq = null;
+    let tick = 0;
+    let lastUpdate = 0;
+
+    let sceneState = {
+        type: 'wait',
+        timer: 10,
+        posX: 30,
+        posY: 10,
+        angle: 0,
+        hookY: -10,
+        fishPhase: 0,
+        bubbles: []
+    };
+
+    // Ultra-Detail "Stardew Valley" style silhouettes
+    const SPECIES = {
+        fish: [
+            "00004997400000",
+            "00499119970990",
+            "09991119999110",
+            "00499119970990",
+            "00004997400000"
+        ],
+        shark: [
+            // Extremely massive shark, taking up most of the display height
+            "0000000000004000000",
+            "0000000000079000000",
+            "0000000000499400004",
+            "0000000007999900049",
+            "0000049999999999999",
+            "0049999999999999997",
+            "0999911999999999900", // Eye and upper mouth
+            "9991111199999999997", // Deep mouth
+            "0999911999999999900", 
+            "0049999999999999997",
+            "0000049999999900049", // Pectoral fin root
+            "0000000004999000004", // Tip of pectoral fin
+            "0000000000079000000",
+            "0000000000004000000"
+        ],
+        ray: [
+            "0000479740000000",
+            "0047991199740000",
+            "0799111119970000",
+            "9991111199974411", // Long elegant tail
+            "0799111119970000",
+            "0047991199740000",
+            "0000479740000000"
+        ],
+        squid: [
+            "000000000400007",
+            "000000004900490",
+            "000499999900994",
+            "049999999999999", 
+            "499999999999111", 
+            "049999999999999",
+            "000499999900994",
+            "000000004900490",
+            "000000000400007"
+        ],
+        crab: [
+            "9000009",
+            "0900090",
+            "0499940",
+            "9901099",
+            "4999994",
+            "0900090",
+            "4000004"
+        ],
+        smallFish: [
+            "0099704",
+            "9911991",
+            "0099704"
+        ],
+        hook: [
+            "090",
+            "090",
+            "090",
+            "090",
+            "099",
+            "909",
+            "099"
+        ],
+        bubbleBig: [
+            "04940",
+            "49094",
+            "90009",
+            "49094",
+            "04940"
+        ],
+        bubbleSmall: [
+            "070",
+            "707",
+            "070"
+        ]
+    };
+
+    const DECOR = [
+        {x: 3, y: 22, h: 3, offset: 0}, {x: 6, y: 21, h: 4, offset: 1}, 
+        {x: 9, y: 23, h: 2, offset: 2}, {x: 12, y: 22, h: 3, offset: 3}, 
+        {x: 15, y: 21, h: 4, offset: 0.5}, {x: 18, y: 22, h: 3, offset: 1.5},
+        {x: 21, y: 23, h: 2, offset: 2.5}
+    ];
+
+    function init() {
+        const radius = 12.37;
+        for (let y = 0; y < SIZE; y++) {
+            for (let x = 0; x < SIZE; x++) {
+                const div = document.createElement('div');
+                div.className = 'led';
+                const dist = Math.sqrt((x-12)**2 + (y-12)**2);
+                if (dist > radius) div.classList.add('disabled');
+                matrixEl.appendChild(div);
+                leds.push({ el: div, x, y, enabled: dist <= radius, active: false, brightness: 0 });
+            }
+        }
+        setMode('auto');
+    }
+
+    function setMode(type) {
+        document.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+        if (type) document.getElementById('btn-' + type).classList.add('active');
+        
+        let label = "Inactive";
+        if (type === 'auto') label = "Random Rotation";
+        else if (type) label = `${type}`;
+        document.getElementById('status').innerText = `Current: ${label}`;
+        
+        currentAnim = type;
+        if (type) {
+            sceneState.type = 'wait';
+            sceneState.timer = 0; 
+            if (!frameReq) frameReq = requestAnimationFrame(loop);
+        }
+    }
+
+    function stopAnimation() {
+        currentAnim = null;
+        if (frameReq) cancelAnimationFrame(frameReq);
+        frameReq = null;
+        setMode(null);
+        leds.forEach(l => { 
+            l.active = false; 
+            l.brightness = 0;
+            l.el.classList.remove('active'); 
+            l.el.style.opacity = 0;
+            l.el.style.boxShadow = 'none';
+        });
+    }
+
+    function loop(timestamp) {
+        if (!currentAnim) return;
+
+        if (timestamp - lastUpdate > 35) { // Faster high-fidelity fps
+            lastUpdate = timestamp;
+            tick++;
+            updateLogic();
+            renderFrame();
+        }
+        frameReq = requestAnimationFrame(loop);
+    }
+
+    function initEvent(type) {
+        sceneState.type = type;
+        sceneState.posX = 30; // Start offscreen right
+        sceneState.timer = 0;
+        sceneState.angle = 0;
+        
+        if (type === 'hook') {
+            sceneState.hookY = -15; // Start high up
+            sceneState.fishPhase = 0;
+            sceneState.posX = 34; // Start right off screen
+            sceneState.posY = 14; // Swim right up to the hook's level
+        } else if (type === 'shark') {
+            sceneState.posY = 7; // Moved down so it doesn't clip the top
+        } else if (type === 'ray') {
+            sceneState.posY = 9; // Centered vertically
+        } else if (type === 'school') {
+            sceneState.posY = 5;
+        } else if (type === 'squid') {
+            sceneState.posY = 9;
+        } else if (type === 'crab') {
+            sceneState.timer = 0; 
+        } else if (type === 'idle') {
+            sceneState.bubbles = Array.from({length: 4}, () => ({ // Fewer bubbles
+                x: 5 + Math.random() * 15,
+                y: 25 + Math.random() * 20, // Stagger start heights
+                speed: 0.1 + Math.random() * 0.1, // Float slower
+                size: Math.random() > 0.5 ? 'big' : 'small', // 50% large bubbles
+                wobble: Math.random() * Math.PI * 2
+            }));
+            sceneState.timer = 0;
+        } else if (type === 'fish') {
+            sceneState.posY = 13; // Single fish swims a bit lower
+        }
+    }
+
+    function endEvent() {
+        sceneState.type = 'wait';
+        sceneState.timer = currentAnim === 'auto' ? (30 + Math.random() * 60) : 10;
+    }
+
+    function updateLogic() {
+        if (sceneState.type === 'wait') {
+            sceneState.timer--;
+            if (sceneState.timer <= 0) {
+                if (currentAnim === 'auto') {
+                    const r = Math.random();
+                    let next = 'fish';
+                    if (r < 0.1) next = 'hook'; 
+                    else if (r < 0.25) next = 'shark';
+                    else if (r < 0.45) next = 'ray';
+                    else if (r < 0.60) next = 'school';
+                    else if (r < 0.75) next = 'crab';
+                    else if (r < 0.85) next = 'squid';
+                    else if (r <= 1.0) next = 'idle';
+                    initEvent(next);
+                } else {
+                    initEvent(currentAnim); 
+                }
+            }
+        } else {
+            sceneState.timer++;
+            
+            if (sceneState.type === 'hook') {
+                if (sceneState.fishPhase === 0) {
+                    if (sceneState.hookY < 12) sceneState.hookY += 0.25; // Drop hook in
+                    if (sceneState.posX > 18) sceneState.posX -= 0.35;   // Swim fish in
+                    
+                    // Proceed only when both are in position
+                    if (sceneState.hookY >= 12 && sceneState.posX <= 18) { 
+                        sceneState.fishPhase = 1;
+                        sceneState.timer = 0;
+                    }
+                } else if (sceneState.fishPhase === 1) {
+                    if (sceneState.timer > 40) sceneState.fishPhase = 2; // Investigating
+                } else if (sceneState.fishPhase === 2) {
+                    sceneState.posX += 0.7; // Flee fast right
+                    sceneState.hookY -= 0.5; // Hook pulls up fast
+                    if (sceneState.posX > 35) endEvent();
+                }
+            } else if (sceneState.type === 'shark') {
+                sceneState.posX -= 0.40; // Steady fast swim
+                if (sceneState.posX < -25) endEvent();
+            } else if (sceneState.type === 'squid') {
+                // Jetting physics
+                if (sceneState.timer % 30 < 8) {
+                    sceneState.posX -= 0.8; // Jet
+                } else {
+                    sceneState.posX -= 0.15; // Drift
+                }
+                if (sceneState.posX < -20) endEvent();
+            } else if (sceneState.type === 'crab') {
+                // Walks around the top hemisphere perimeter anti-clockwise
+                let progress = sceneState.timer / 200; 
+                sceneState.angle = progress * -Math.PI; 
+                sceneState.posX = 12 + Math.cos(sceneState.angle) * 11; // Right to left
+                sceneState.posY = 12 + Math.sin(sceneState.angle) * 11; // Upper edge
+                if (sceneState.timer > 200) endEvent();
+            } else if (sceneState.type === 'idle') {
+                sceneState.bubbles.forEach(b => {
+                    b.y -= b.speed;
+                    if (b.y < -10) {
+                        b.y = 25 + Math.random() * 15;
+                        b.x = 5 + Math.random() * 15;
+                    }
+                });
+                if (currentAnim === 'auto' && sceneState.timer > 300) endEvent(); // Run longer
+            } else {
+                // Normal swimming physics
+                sceneState.posX -= 0.25;
+                if (sceneState.posX < -20) endEvent();
+            }
+        }
+    }
+
+    function renderFrame() {
+        const frameData = new Array(625).fill(0);
+        leds.forEach(l => { l.active = false; l.brightness = 0; });
+
+        // Seaweed
+        DECOR.forEach(d => {
+            const sway = Math.sin(tick * 0.05 + d.offset) * 0.8; 
+            for (let i = 0; i < d.h; i++) {
+                const bend = (i / d.h) * sway;
+                const tx = Math.floor(d.x + bend);
+                const ty = (SIZE - 1) - i;
+                if (tx >= 0 && tx < SIZE && ty >= 0 && ty < SIZE) {
+                    const idx = ty * SIZE + tx;
+                    leds[idx].active = true;
+                    leds[idx].brightness = 80 + (i * 15); 
+                }
+            }
+        });
+
+        if (sceneState.type !== 'wait') {
+            const tailWag = Math.sin(tick * 0.3) * 0.7;
+            const wingFlap = Math.sin(tick * 0.1) * 1.2;
+
+            if (sceneState.type === 'idle') {
+                // Draw floating 3D bubbles
+                sceneState.bubbles.forEach(b => {
+                    const bx = Math.floor(b.x + Math.sin(tick * 0.05 + b.wobble) * 2.0);
+                    const by = Math.floor(b.y);
+                    if (b.size === 'big') {
+                        drawShape(SPECIES.bubbleBig, bx, by);
+                    } else {
+                        drawShape(SPECIES.bubbleSmall, bx, by);
+                    }
+                });
+            } else if (sceneState.type === 'school') {
+                const fishies = [
+                    {x: sceneState.posX, y: sceneState.posY}, 
+                    {x: sceneState.posX+8, y: sceneState.posY+3}, 
+                    {x: sceneState.posX+4, y: sceneState.posY+7}, 
+                    {x: sceneState.posX+10, y: sceneState.posY+10}
+                ];
+                fishies.forEach((f, i) => {
+                    const individualWag = Math.sin(tick * 0.3 + i) * 0.4;
+                    drawShape(SPECIES.smallFish, f.x, f.y + individualWag, { wag: individualWag, wagLength: 2 });
+                });
+            } else if (sceneState.type === 'ray') {
+                drawShape(SPECIES.ray, sceneState.posX, sceneState.posY, { flap: wingFlap, wag: tailWag*0.5, wagLength: 6 });
+            } else if (sceneState.type === 'shark') {
+                // Massive native shark!
+                drawShape(SPECIES.shark, sceneState.posX, sceneState.posY, { wag: tailWag * 1.5, wagLength: 7 });
+            } else if (sceneState.type === 'squid') {
+                // Squid tentacles pulse shut while drifting, flare while jetting
+                const isJetting = sceneState.timer % 30 < 8;
+                const tentaclePulse = isJetting ? 0 : 0.6; // constrict while drifting
+                drawShape(SPECIES.squid, sceneState.posX, sceneState.posY, { pulse: tentaclePulse });
+            } else if (sceneState.type === 'crab') {
+                const isScuttling = (sceneState.timer % 6 < 3);
+                // Crab orientation logic: we dynamically rotate the drawing
+                drawShape(SPECIES.crab, sceneState.posX, sceneState.posY, { 
+                    scuttle: isScuttling ? 1 : 0,
+                    rotation: sceneState.angle - Math.PI/2 
+                });
+            } else if (sceneState.type === 'hook') {
+                // Draw hook string right down to the top of the hook
+                const stringEndY = Math.floor(sceneState.hookY - 3.5);
+                for (let y = 0; y <= stringEndY; y++) {
+                    const idx = Math.floor(y) * SIZE + 12; // Centered string at X=12
+                    if (idx >= 0 && idx < 625 && typeof leds[idx] !== 'undefined' && leds[idx].enabled) {
+                        leds[idx].active = true;
+                        leds[idx].brightness = 200; // Super bright line
+                    }
+                }
+                
+                // Draw Hook centrally at X=12
+                drawShape(SPECIES.hook, 12, sceneState.hookY, {}); 
+                
+                const isFlipped = sceneState.fishPhase === 2;
+                const swimWag = sceneState.fishPhase === 1 ? 0 : tailWag * (isFlipped ? 2 : 1);
+                drawShape(SPECIES.fish, sceneState.posX, sceneState.posY, { flipX: isFlipped, wag: swimWag, wagLength: 3 });
+            } else {
+                drawShape(SPECIES[sceneState.type], sceneState.posX, sceneState.posY, { wag: tailWag, wagLength: 4 });
+            }
+        }
+
+        leds.forEach((l, i) => {
+            if (l.active && l.enabled) {
+                l.el.classList.add('active');
+                const b = Math.min(255, l.brightness);
+                l.el.style.opacity = b / 255;
+                const bloom = b > 180 ? b/15 : b/40;
+                l.el.style.boxShadow = `0 0 ${bloom}px rgba(255,255,255,${b/255})`;
+                frameData[i] = b;
+            } else {
+                l.el.classList.remove('active');
+                l.el.style.opacity = 0;
+                l.el.style.boxShadow = 'none';
+            }
+        });
+
+        document.getElementById('code').value = `int[] frame = {${frameData.slice(0, 15).join(', ')}, ...}`;
+    }
+
+    function drawShape(shape, ox, oy, mods = {}) {
+        if (!shape) return;
+        const srcW = shape[0].length;
+        const srcH = shape.length;
+        
+        // Pivot center for rotation
+        const cx = srcW / 2;
+        const cy = srcH / 2;
+
+        for (let srcY = 0; srcY < srcH; srcY++) {
+            for (let rawSrcX = 0; rawSrcX < srcW; rawSrcX++) {
+                // Handle flipped sprite mapping natively
+                let srcX = mods.flipX ? (srcW - 1 - rawSrcX) : rawSrcX;
+                const char = shape[srcY][srcX];
+                
+                if (char !== '0') {
+                    // Physics/Animation offsets
+                    let py = srcY; // Animated local Y
+                    
+                    const spriteX = mods.flipX ? (srcW - 1 - srcX) : srcX;
+
+                    // Tail Wag (wag end of sprite)
+                    const wagLen = mods.wagLength || 4;
+                    if (mods.wag && spriteX >= (srcW - wagLen)) {
+                        const tailFactor = (spriteX - (srcW - wagLen)) / wagLen;
+                        py += Math.round(mods.wag * tailFactor * 2); 
+                    }
+
+                    // Wing Flap
+                    if (mods.flap && (srcY < 2 || srcY > srcH - 3)) {
+                        const intensity = srcY < 2 ? (2 - srcY) : (srcY - (srcH - 3));
+                        py += (srcY < 2) ? -Math.round(mods.flap * intensity) : Math.round(mods.flap * intensity);
+                    }
+
+                    // Squid tentacle pulse
+                    if (mods.pulse && spriteX > srcW / 2) {
+                        const centerDiff = srcY - srcH / 2;
+                        py -= Math.round(centerDiff * mods.pulse);
+                    }
+
+                    // Crab Scuttle
+                    if (mods.scuttle && srcY >= srcH - 1) {
+                        py -= mods.scuttle; // lift feet up
+                    }
+
+                    // Rotation Mapping
+                    let tx, ty;
+                    if (mods.rotation !== undefined) {
+                        let rx = rawSrcX - cx;
+                        let ry = py - cy;
+                        let rotX = rx * Math.cos(mods.rotation) - ry * Math.sin(mods.rotation);
+                        let rotY = rx * Math.sin(mods.rotation) + ry * Math.cos(mods.rotation);
+                        tx = Math.floor(ox + rotX);
+                        ty = Math.floor(oy + rotY);
+                    } else {
+                        tx = Math.floor(ox + rawSrcX - cx);
+                        ty = Math.floor(oy + py - cy);
+                    }
+
+                    // Bounds check and apply
+                    if (tx >= 0 && tx < SIZE && ty >= 0 && ty < SIZE) {
+                        const idx = ty * SIZE + tx;
+                        if(leds[idx] && leds[idx].enabled) {
+                            leds[idx].active = true;
+                            // Enforce minimum 40 brightness (level 1)
+                            const bValue = char === '1' ? 40 : parseInt(char) * 28; 
+                            if (bValue > leds[idx].brightness) leds[idx].brightness = bValue;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    init();
+</script>
+</body>
+</html>

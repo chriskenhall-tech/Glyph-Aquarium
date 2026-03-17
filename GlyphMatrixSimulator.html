@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nothing Glyph Matrix Simulator</title>
+    <style>
+        :root {
+            --nothing-red: #ff0000;
+            --nothing-black: #000000;
+            --nothing-gray: #1a1a1a;
+            --nothing-white: #ffffff;
+            --led-on: #ffffff;
+            --led-off: #111111;
+            --led-disabled: #050505;
+        }
+
+        body {
+            background-color: var(--nothing-black);
+            color: var(--nothing-white);
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1000px;
+            padding: 2rem;
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            gap: 2rem;
+        }
+
+        header {
+            grid-column: 1 / -1;
+            text-align: left;
+            margin-bottom: 1rem;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 800;
+            margin: 0;
+            letter-spacing: -0.05rem;
+            text-transform: uppercase;
+        }
+
+        .subtitle {
+            font-size: 0.9rem;
+            color: #888;
+            margin-top: 0.5rem;
+        }
+
+        /* Matrix Styles */
+        .matrix-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: var(--nothing-gray);
+            padding: 2rem;
+            border-radius: 2rem;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+
+        .matrix {
+            display: grid;
+            grid-template-columns: repeat(25, 1fr);
+            gap: 4px;
+            background: #000;
+            padding: 20px;
+            border-radius: 50%; /* Circular appearance of the disc */
+            border: 8px solid #222;
+        }
+
+        .led {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--led-off);
+            transition: background 0.1s, box-shadow 0.1s;
+            cursor: pointer;
+        }
+
+        .led.active {
+            background: var(--led-on);
+            box-shadow: 0 0 10px var(--led-on), 0 0 20px var(--led-on);
+        }
+
+        .led.disabled {
+            background: var(--led-disabled);
+            cursor: not-allowed;
+            opacity: 0.3;
+        }
+
+        /* Controls Styles */
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .control-group {
+            background: var(--nothing-gray);
+            padding: 1.5rem;
+            border-radius: 1.5rem;
+        }
+
+        h3 {
+            margin-top: 0;
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1rem;
+            color: #aaa;
+        }
+
+        .button-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+        }
+
+        button {
+            background: #333;
+            color: white;
+            border: none;
+            padding: 0.75rem 1rem;
+            border-radius: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #444;
+        }
+
+        button.primary {
+            background: var(--nothing-red);
+        }
+
+        button.primary:hover {
+            background: #cc0000;
+        }
+
+        .code-output {
+            width: 100%;
+            height: 150px;
+            background: #000;
+            color: #0f0;
+            font-family: 'Courier New', Courier, monospace;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            font-size: 0.8rem;
+            border: 1px solid #333;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .stats {
+            margin-top: 1rem;
+            font-size: 0.8rem;
+            color: #666;
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-top: 0.5rem;
+        }
+
+        input[type="range"] {
+            flex: 1;
+            accent-color: var(--nothing-red);
+        }
+
+        @media (max-width: 800px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Nothing Glyph Matrix</h1>
+        <p class="subtitle">Phone (3) Developer Simulator | 489 addressable micro-LEDs</p>
+    </header>
+
+    <div class="matrix-container">
+        <div id="matrix" class="matrix"></div>
+        <div class="stats" id="stats">Active LEDs: 0 / 489</div>
+    </div>
+
+    <div class="controls">
+        <div class="control-group">
+            <h3>Matrix Controls</h3>
+            <div class="button-grid">
+                <button onclick="clearMatrix()">Clear</button>
+                <button onclick="fillMatrix()">Fill All</button>
+                <button onclick="invertMatrix()">Invert</button>
+                <button onclick="testPattern()">Test Pattern</button>
+            </div>
+            <div class="slider-container">
+                <label>Brightness</label>
+                <input type="range" id="brightness" min="0" max="255" value="255" oninput="updateBrightness(this.value)">
+                <span id="brightnessValue">255</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <h3>Animations</h3>
+            <div class="button-grid">
+                <button id="btnBreathe" onclick="toggleAnimation('breathe')">Breathe</button>
+                <button id="btnRotate" onclick="toggleAnimation('rotate')">Rotate</button>
+                <button id="btnWave" onclick="toggleAnimation('wave')">Wave</button>
+                <button onclick="stopAnimation()">Stop</button>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <h3>Android Export (int[])</h3>
+            <textarea id="codeOutput" class="code-output" readonly></textarea>
+            <button class="primary" style="margin-top: 1rem; width: 100%;" onclick="copyToClipboard()">Copy int[] Data</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const MATRIX_SIZE = 25;
+    const TOTAL_PIXELS = MATRIX_SIZE * MATRIX_SIZE;
+    const matrixEl = document.getElementById('matrix');
+    const statsEl = document.getElementById('stats');
+    const codeOutputEl = document.getElementById('codeOutput');
+    const brightnessValEl = document.getElementById('brightnessValue');
+
+    let leds = [];
+    let activeLedCount = 0;
+    let currentAnimation = null;
+    let animationFrame = null;
+    let brightness = 255;
+
+    // Initialize Matrix
+    function initMatrix() {
+        matrixEl.innerHTML = '';
+        leds = [];
+        activeLedCount = 0;
+
+        const centerX = 12;
+        const centerY = 12;
+        const radius = 12.37; // Calibrated to get exactly 489 LEDs
+
+        for (let y = 0; y < MATRIX_SIZE; y++) {
+            for (let x = 0; x < MATRIX_SIZE; x++) {
+                const led = document.createElement('div');
+                led.className = 'led';
+                led.dataset.x = x;
+                led.dataset.y = y;
+                led.dataset.index = y * MATRIX_SIZE + x;
+
+                // Circular mask logic
+                const dist = Math.sqrt(Math.pow(x - centerX, 2) + Math.pow(y - centerY, 2));
+                const isDisabled = dist > radius;
+
+                if (isDisabled) {
+                    led.classList.add('disabled');
+                } else {
+                    activeLedCount++;
+                    led.onclick = () => toggleLed(led);
+                }
+
+                matrixEl.appendChild(led);
+                leds.push({
+                    el: led,
+                    x, y,
+                    enabled: !isDisabled,
+                    active: false,
+                    value: 0
+                });
+            }
+        }
+        statsEl.innerText = `Active LEDs: 0 / ${activeLedCount}`;
+        updateExport();
+    }
+
+    function toggleLed(ledEl) {
+        const index = ledEl.dataset.index;
+        const led = leds[index];
+        if (!led.enabled) return;
+
+        led.active = !led.active;
+        led.value = led.active ? brightness : 0;
+        updateLedUi(led);
+        updateStats();
+        updateExport();
+    }
+
+    function updateLedUi(led) {
+        if (led.active) {
+            led.el.classList.add('active');
+            led.el.style.opacity = led.value / 255;
+            led.el.style.boxShadow = `0 0 ${led.value/25}px rgba(255,255,255,${led.value/255})`;
+        } else {
+            led.el.classList.remove('active');
+            led.el.style.opacity = 1;
+            led.el.style.boxShadow = 'none';
+        }
+    }
+
+    function updateStats() {
+        const onCount = leds.filter(l => l.active).length;
+        statsEl.innerText = `Active LEDs: ${onCount} / ${activeLedCount}`;
+    }
+
+    function clearMatrix() {
+        leds.forEach(led => {
+            led.active = false;
+            led.value = 0;
+            updateLedUi(led);
+        });
+        updateStats();
+        updateExport();
+    }
+
+    function fillMatrix() {
+        leds.forEach(led => {
+            if (led.enabled) {
+                led.active = true;
+                led.value = brightness;
+                updateLedUi(led);
+            }
+        });
+        updateStats();
+        updateExport();
+    }
+
+    function invertMatrix() {
+        leds.forEach(led => {
+            if (led.enabled) {
+                led.active = !led.active;
+                led.value = led.active ? brightness : 0;
+                updateLedUi(led);
+            }
+        });
+        updateStats();
+        updateExport();
+    }
+
+    function updateBrightness(val) {
+        brightness = parseInt(val);
+        brightnessValEl.innerText = val;
+        // Update currently active LEDs
+        leds.forEach(led => {
+            if (led.active) {
+                led.value = brightness;
+                updateLedUi(led);
+            }
+        });
+        updateExport();
+    }
+
+    function updateExport() {
+        const values = leds.map(led => led.value);
+        codeOutputEl.value = `int[] frame = new int[] {\n    ${values.join(', ')}\n};`;
+    }
+
+    function copyToClipboard() {
+        codeOutputEl.select();
+        document.execCommand('copy');
+        alert('Copied to clipboard!');
+    }
+
+    // Animations
+    function toggleAnimation(type) {
+        if (currentAnimation === type) {
+            stopAnimation();
+            return;
+        }
+        stopAnimation();
+        currentAnimation = type;
+        document.getElementById('btn' + type.charAt(0).toUpperCase() + type.slice(1)).classList.add('primary');
+        startAnimation(type);
+    }
+
+    function stopAnimation() {
+        if (animationFrame) cancelAnimationFrame(animationFrame);
+        currentAnimation = null;
+        const btns = document.querySelectorAll('.controls button');
+        btns.forEach(b => b.classList.remove('primary'));
+        // Special case for static primary buttons
+        document.querySelectorAll('button.primary').forEach(b => {
+             if (!b.id.startsWith('btn')) b.classList.add('primary');
+        });
+    }
+
+    function startAnimation(type) {
+        let frameCount = 0;
+        const animate = () => {
+            frameCount++;
+            const t = frameCount * 0.05;
+
+            leds.forEach(led => {
+                if (!led.enabled) return;
+
+                let val = 0;
+                if (type === 'breathe') {
+                    val = (Math.sin(t) + 1) / 2 * 255;
+                } else if (type === 'rotate') {
+                    const angle = Math.atan2(led.y - 12, led.x - 12);
+                    val = (Math.sin(angle + t * 2) + 1) / 2 * 255;
+                    if (val < 150) val = 0; // Sharpen the edge
+                } else if (type === 'wave') {
+                    val = (Math.sin(led.x * 0.5 + t * 3) + 1) / 2 * 255;
+                }
+
+                led.value = Math.floor(val);
+                led.active = led.value > 10;
+                updateLedUi(led);
+            });
+
+            animationFrame = requestAnimationFrame(animate);
+        };
+        animate();
+    }
+
+    function testPattern() {
+        stopAnimation();
+        leds.forEach(led => {
+            if (led.enabled) {
+                // Diagonal stripes
+                led.active = (led.x + led.y) % 4 === 0;
+                led.value = led.active ? 255 : 0;
+                updateLedUi(led);
+            }
+        });
+        updateStats();
+        updateExport();
+    }
+
+    initMatrix();
+</script>
+
+</body>
+</html>
